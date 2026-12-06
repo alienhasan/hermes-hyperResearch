@@ -1,5 +1,9 @@
 # Hermes HyperResearch
 
+<img width="1145" height="196" alt="Hermes_Caught_1145x196" src="https://github.com/user-attachments/assets/3e808c35-0495-4beb-8b83-f28947c13be5" />
+
+
+
 **Verified deep research skill for Hermes Agent** — plan, parallel multi-source search, evidence ledger, cross-source verification, contradiction detection, and grounded cited reports.
 
 [![Hermes Agent](https://img.shields.io/badge/Hermes-Agent-blue)](https://hermes-agent.nousresearch.com/)
