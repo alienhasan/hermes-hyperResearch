@@ -101,7 +101,7 @@ hermes-hyperResearch/
 
 ```bash
 # Clone the repository to your Hermes skills directory
-git clone https://github.com/<your-username>/hermes-hyperResearch.git \
+git clone https://github.com/alienhasan/hermes-hyperResearch.git \
   ~/.hermes/skills/research/hermes-hyperResearch
 
 # Verify installation
