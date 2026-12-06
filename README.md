@@ -16,13 +16,14 @@ Hermes HyperResearch is a production-ready skill for Hermes Agent that conducts 
 
 | Feature | Description |
 |---------|-------------|
-| **Evidence Ledger** | Append-only JSONL log — every claim tied to source URL, verbatim quote, sub-question tag, and access date |
-| **Source Tier Scoring** | Automatic tier classification (t1 authoritative → t5 forums/social) via heuristic rules |
-| **Cross-Source Verification** | Groups claims by semantic similarity; verdicts: VERIFIED, CORROBORATED, SINGLE_SOURCE |
-| **Contradiction Detection** | Lexical antonym/negation detection flags conflicting claims for human adjudication |
-| **Gap Analysis** | Compares research plan sub-questions against ledger coverage (covered/weak/gap) |
+| **Evidence Ledger** | Append-only JSONL log — every claim tied to source URL, verbatim quote, sub-question tag, access date; validated on write, retractable via tombstones |
+| **Source Tier Scoring** | Hostname-anchored tier classification (t1 authoritative → t5 forums/social) with registrable domain and `matched_rule` for auditability |
+| **Cross-Source Verification** | Groups identical and near-identical claims (canonical tokens, audited `claim_variants`) and collapses subdomains to the registrable publisher; verdicts: VERIFIED, CORROBORATED, WEAK_SOURCES, SINGLE_SOURCE |
+| **Contradiction Detection** | Inflected antonym axes + structural negation, with scope-qualified pairs split out; verdicts persist in an adjudication file |
+| **Citation Grounding** | `cite_check.py`: every `[n]` → reference → ledger row → non-empty verbatim quote |
+| **Gap Analysis** | Compares research plan sub-questions against ledger coverage; reports orphans and empty-quote entries |
 | **Recursive Research Rounds** | Up to 3 targeted follow-up rounds to close gaps |
-| **Parallel Subagent Support** | Delegate sub-question batches to subagents; merge ledgers via id-hash deduplication |
+| **Parallel Subagent Support** | Delegate sub-question batches to subagents; merge with `evidence_ledger.py merge` (id dedupe) |
 | **Zero External Dependencies** | All helper scripts use Python stdlib only — no `pip install` needed |
 | **No API Keys Required** | Uses Hermes' built-in `web_search` / `web_extract` tools |
 
@@ -53,12 +54,13 @@ Phase 7: Delivery       → Executive summary + full report file
 hermes-hyperResearch/
 ├── SKILL.md                      # Skill manifest & workflow documentation
 ├── scripts/
-│   ├── source_score.py           # URL → tier/score classification
-│   ├── evidence_ledger.py        # Append-only JSONL ledger CLI (init/add/list)
-│   ├── verify_claims.py          # Cross-source verification & contradiction detection
-│   ├── coverage.py               # Plan vs. ledger gap analysis
+│   ├── source_score.py           # URL → tier/score, registrable domain, matched_rule
+│   ├── evidence_ledger.py        # JSONL ledger CLI (init/add/list/retract/merge/stats)
+│   ├── verify_claims.py          # Corroboration, contradiction + scope detection, adjudications
+│   ├── coverage.py               # Plan vs. ledger gap analysis (thresholds, orphans)
+│   ├── cite_check.py             # Report citations → references → ledger grounding
 │   ├── report_stats.py           # Methodology block generator
-│   └── selftest.py               # Offline stdlib-only self-test suite
+│   └── selftest.py               # Offline stdlib-only regression suite
 ├── templates/
 │   ├── report-template.md        # Report structure template
 │   └── research-plan-template.md # Research plan template
@@ -74,12 +76,13 @@ hermes-hyperResearch/
 
 | Script | Purpose | Input | Output |
 |--------|---------|-------|--------|
-| `source_score.py` | Classify URL domain into tier (t1–t5) with confidence score | URL(s) or file | CSV/JSON with tier, score, domain |
-| `evidence_ledger.py` | Append-only claim log with deduplication | claim, url, title, quote, subq, date | JSONL ledger file |
-| `verify_claims.py` | Group claims, cross-check domains, detect contradictions | ledger + scores.csv | verify.json with verdicts |
-| `coverage.py` | Compare plan sub-questions against ledger entries | plan.md + ledger | coverage.json (covered/weak/gap) |
+| `source_score.py` | Classify URL hostname into tier (t1–t5), with registrable domain and matched rule | URL(s) or file | CSV/JSON with tier, score, domain, registrable, matched_rule |
+| `evidence_ledger.py` | Validated append-only claim log; retract, merge, stats | claim, url, title, quote, subq, date | JSONL ledger file |
+| `verify_claims.py` | Group claims, count distinct publishers, detect contradictions and scope differences | ledger + scores.csv [+ adj.jsonl] | verify.json with verdicts and unresolved count |
+| `coverage.py` | Compare plan sub-questions against ledger entries | plan.md + ledger | coverage.json (covered/weak/gap + orphans) |
+| `cite_check.py` | Ground every report citation in the ledger | report.md + ledger | pass/fail with coded issues |
 | `report_stats.py` | Generate standardized Methodology block | ledger + verify.json + metadata | Markdown methodology section |
-| `selftest.py` | Offline test suite (stdlib only) | — | Exit 0 = all checks passed |
+| `selftest.py` | Offline regression suite (stdlib only) | — | Exit 0 = all checks passed |
 
 ---
 
@@ -108,46 +111,9 @@ git clone https://github.com/alienhasan/hermes-hyperResearch.git \
 python3 ~/.hermes/skills/research/hermes-hyperResearch/scripts/selftest.py
 ```
 
-Expected output:
+Expected output (abridged; 100 checks total, ending with):
 ```
-============================================================
-Hermes HyperResearch SELF-TEST
-============================================================
-  ✓ source_score.py exists
-  ✓ evidence_ledger.py exists
-  ✓ verify_claims.py exists
-  ✓ coverage.py exists
-  ✓ report_stats.py exists
-  ✓ selftest.py exists
-  ✓ All imports are stdlib
-  ✓ gov domain → t1_authoritative
-  ✓ arxiv → t2_academic
-  ✓ reddit → t5_forums_social
-  ✓ unknown → t4_general
-  ✓ JSON output works
-  ✓ JSON structure correct
-  ✓ init creates file
-  ✓ add entry works
-  ✓ duplicate rejection works
-  ✓ list works
-  ✓ JSON list works
-  ✓ JSON list structure
-  ✓ verify_claims runs
-  ✓ VERIFIED claim detected (cross-domain t1)
-  ✓ SINGLE_SOURCE flagged
-  ✓ CONTRADICTION_REVIEW detected (increased vs decreased)
-  ✓ coverage runs
-  ✓ SQ1 → covered (2+ entries, 2+ domains)
-  ✓ SQ2 → weak (1 entry)
-  ✓ SQ3 → gap (0 entries)
-  ✓ SQ4 → gap (0 entries)
-  ✓ Summary counts correct
-  ✓ report_stats runs
-  ✓ Topic in output
-  ✓ Verification stats in output
-  ✓ Tier in output
-============================================================
-Results: 32 passed, 0 failed
+Results: 100 passed, 0 failed
 ALL CHECKS PASSED
 ```
 
@@ -176,14 +142,13 @@ No configuration files required. The skill operates via:
 2. **Research run directory** — created per-topic at `~/.hermes/research/<slug>/`
 3. **Runtime arguments** — passed via CLI to helper scripts
 
-### Environment Variables (Optional)
+### Run Directory
 
-```bash
-# Override default research output directory
-export HERMES_RESEARCH_DIR=~/my-research-output
-
-# The skill respects this if set, otherwise uses ~/.hermes/research/
-```
+Each run lives in `~/.hermes/research/<slug>/` and contains `plan.md`,
+`urls.txt`, `scores.csv`, `evidence.jsonl`, `adj.jsonl`, `verify.json`,
+`coverage.json`, `STATE.md` and `report.md`. Use a new slug per run:
+`evidence_ledger.py init` refuses to reuse a populated ledger unless you pass
+`--force` (which discards the old evidence deliberately).
 
 ---
 
@@ -192,7 +157,7 @@ export HERMES_RESEARCH_DIR=~/my-research-output
 ### Quick Start (Interactive)
 
 1. **Ask Hermes**: "Research the current state of solid-state battery commercialization"
-2. Hermes loads the skill, asks 1–2 clarifying questions (mode, depth)
+2. Hermes loads the skill and confirms mode/depth only if the request is ambiguous
 3. Follows the 7-phase workflow automatically
 4. Delivers executive summary + full report file
 
@@ -226,20 +191,25 @@ python3 ~/.hermes/skills/research/hermes-hyperResearch/scripts/evidence_ledger.p
   --quote "Our prototype demonstrates 500 Wh/kg at room temperature" \
   --subq SQ1 --accessed 2026-12-06
 
-# 6. Verify claims
+# 6. Verify claims (adjudications persist across re-runs)
 python3 ~/.hermes/skills/research/hermes-hyperResearch/scripts/verify_claims.py \
-  evidence.jsonl --scores scores.csv --out verify.json
+  evidence.jsonl --scores scores.csv --adjudications adj.jsonl --out verify.json
 
-# 7. Check coverage
+# 6b. Record a verdict for each CONTRADICTION_REVIEW pair, then re-run
+#     echo '{"pair_id":"a1b2c3d4e5f6","verdict":"false_positive","note":"different scopes"}' >> adj.jsonl
+
+# 7. Check coverage (default: 3 entries x 2 registrable domains)
 python3 ~/.hermes/skills/research/hermes-hyperResearch/scripts/coverage.py \
-  --plan plan.md --ledger evidence.jsonl --out coverage.json
+  --plan plan.md --ledger evidence.jsonl --scores scores.csv --out coverage.json
 
 # 8. Generate methodology block
 python3 ~/.hermes/skills/research/hermes-hyperResearch/scripts/report_stats.py \
   --ledger evidence.jsonl --verify verify.json \
   --queries 12 --rounds 2 --topic "Solid-state batteries"
 
-# 9. Write report using templates/report-template.md
+# 9. Write report using templates/report-template.md, then ground it
+python3 ~/.hermes/skills/research/hermes-hyperResearch/scripts/cite_check.py \
+  --report report.md --ledger evidence.jsonl --strict
 ```
 
 ### Research Modes
@@ -294,15 +264,29 @@ python3 scripts/evidence_ledger.py list evidence.jsonl --subq SQ1
 
 # JSON output
 python3 scripts/evidence_ledger.py list evidence.jsonl --json
+
+# Retract a bad entry (tombstone, history preserved)
+python3 scripts/evidence_ledger.py retract evidence.jsonl <id> --reason "mis-quoted"
+
+# Merge subagent ledgers (id dedupe, retractions applied)
+python3 scripts/evidence_ledger.py merge evidence.jsonl parts/sq1-3.jsonl parts/sq4-6.jsonl
+
+# Health summary
+python3 scripts/evidence_ledger.py stats evidence.jsonl
 ```
 
 ### Verification & Coverage
 ```bash
-# Verify claims
-python3 scripts/verify_claims.py evidence.jsonl --scores scores.csv --out verify.json
+# Verify claims (adjudications persist)
+python3 scripts/verify_claims.py evidence.jsonl --scores scores.csv \
+  --adjudications adj.jsonl --out verify.json
 
-# Coverage analysis
-python3 scripts/coverage.py --plan plan.md --ledger evidence.jsonl --out coverage.json
+# Coverage analysis (thresholds, orphans, empty quotes)
+python3 scripts/coverage.py --plan plan.md --ledger evidence.jsonl \
+  --scores scores.csv --out coverage.json
+
+# Ground the finished report
+python3 scripts/cite_check.py --report report.md --ledger evidence.jsonl --strict
 
 # Report methodology
 python3 scripts/report_stats.py --ledger evidence.jsonl --verify verify.json \
@@ -332,11 +316,15 @@ python3 scripts/selftest.py
 
 | Issue | Resolution |
 |-------|------------|
-| **No sub-questions found in plan** | Plan must contain lines like `SQ1: Your question` — check template format |
-| **Duplicate entries not skipped** | Ensure `--quote` is verbatim; hash includes claim+url+quote |
-| **Contradiction false positives** | Antonym detection is lexical — adjudicate by reading both sources |
-| **Single-source claims** | Either find a second independent source or mark explicitly in report |
-| **Round overrun** | Max 3 rounds; check in with user before continuing |
+| **No sub-questions found in plan** | The tag must start the line: `SQ1: …`, `- SQ1 — …`, `**SQ1:** …`, `1. SQ1: …` |
+| **Empty quote rejected** | Intended. A claim without a verbatim quote is not evidence — re-read the source |
+| **init refuses to run** | The ledger already has evidence. Use a new slug, or `--force` to discard it deliberately |
+| **Duplicate entries not skipped** | The id hashes claim+url+quote+subq; any difference makes a new entry |
+| **Contradiction false positives** | Impossible to eliminate — adjudicate in `adj.jsonl`; scope-qualified pairs go to `scope_pairs` |
+| **Claim came back SINGLE_SOURCE** | Paraphrases are not merged. Log a shared claim sentence the quotes both support, or keep both attributed |
+| **Uncited ledger entry (cite_check E6)** | Either cite it in the report or retract it — an entry that supports nothing is dead weight |
+| **Single-source claims** | Either find a second independent publisher or mark explicitly in the report |
+| **Round overrun** | Max 3 rounds; check in with the user before continuing |
 
 ### Debugging Tips
 
